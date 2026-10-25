@@ -28,6 +28,7 @@ small build script and the two upstream firmware files are *not* included:
 | `B1_6.19_stock.bin` (input) | Niimbot's public firmware server: [fw.niim.blue/stable/B1/B1_6.19.bin](https://fw.niim.blue/stable/B1/B1_6.19.bin) |
 | `B1_6.19_density_coeff.bin` (input) | Community patch "[variant B](https://github.com/lotabout/niimbot)" (branch `niimbot-hw6.01`) |
 | `B1_6.19_density_align7.bin` (output) | Produced by `python firmware/build_patched.py` |
+| `B1_6.19_density_align7_nolock.bin` (output, optional) | Produced by the same command |
 
 The build script applies two patches on top of `density_coeff` (see
 [`../docs/firmware-analysis.md`](../docs/firmware-analysis.md) for the full
@@ -36,6 +37,11 @@ reverse-engineering write-up):
 * **align3** — no-chip gap seeking after cover close.
 * **align7** — heating-time multipliers conditional on the tag (fast with a
   tag, full/dark without one).
+
+It also writes an optional third image, `B1_6.19_density_align7_nolock.bin`:
+align7 that **never refuses a tagged roll** with error `0x14`, whether the tag
+is used up, cloned or unwritable. Flash it instead of align7 if you want to
+keep printing on such rolls.
 
 ## Prerequisites
 
@@ -68,7 +74,7 @@ md5sum firmware/B1_6.19_density_coeff.bin
 ## Step 2 — build the patched firmware
 
 ```sh
-python firmware/build_patched.py            # writes B1_6.19_density_align7.bin
+python firmware/build_patched.py            # writes align7 + align7_nolock
 python firmware/build_patched.py --keep-align3 --verbose   # also write the intermediate + disassembly
 ```
 
@@ -77,7 +83,9 @@ The script verifies the output MD5 for you:
 ```
 align3  md5 78dcde4bd7a4a21dfb965b40d7607cc0  OK
 align7  md5 540ef521d7416cfe1eb561b6effcb0b4  OK
+nolock  md5 6fd1612be6fb0cfb0ffb27808df3c44c  OK
 wrote B1_6.19_density_align7.bin
+wrote B1_6.19_density_align7_nolock.bin
 ```
 
 If it reports `MISMATCH`, your input files are not the expected firmware — do
@@ -102,6 +110,23 @@ npx @mmote/niimblue-node scan
 ```
 
 Bluetooth flashing is also possible (`-t ble -a "B1-<serial>"`).
+
+### Alternative: flash from the browser (niim.blue)
+
+No Node.js needed — [niim.blue](https://niim.blue) uses the same
+`niimbluelib` firmware upload as the CLI. Use a Chromium-based browser
+(Chrome, Edge); Web Serial / Web Bluetooth are not available in Firefox or
+Safari.
+
+1. Open [niim.blue](https://niim.blue), pick **Serial** (USB) or
+   **Bluetooth** and connect to the printer.
+2. Open the printer info dropdown → **Firmware update**.
+3. **Browse...** → select `B1_6.19_density_align7.bin`. The version field is
+   filled from the file name; make sure it reads `6.19`.
+4. Click **Burn** and confirm. Wait until the upload counter finishes; the
+   printer then shuts down. Turn it back on with the button.
+
+Rollback works the same way with `B1_6.19_stock.bin`.
 
 > **macOS note:** `npx` can fail with an npm-cache permission error
 > (`EPERM`, root-owned files in `~/.npm`). If so, run the CLI directly from the

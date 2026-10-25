@@ -192,6 +192,29 @@ and RFID reading keep working.
 The intermediate/exploratory images (`align4`, `align5`, `align6`,
 `bisect_caps`) were dead ends and are not part of the build.
 
+## Optional patch: nolock (never refuse a tagged roll)
+
+Error `0x14` is bit 19 of the status word `[0x20614 + 0x14]`. Every place
+that raises it uses the same idiom — `movs rX, #1; lsls rX, #19; orrs` — so
+changing the `#1` to `#0` makes that path OR in nothing. Variant B already does
+this for the no-tag path (`0x10254c2`). With a tag present, four more paths
+remain:
+
+| Address | Condition that locks the roll |
+|---|---|
+| `0x1024e8a` | label counter on the tag `used` (`tag+0x0e`) > `total` (`tag+0x4e`) |
+| `0x1024ec8` | 5 failed writes of the counter to the tag |
+| `0x1025012` | tag UUID (8 bytes) does not match the stored one (cloned tag) |
+| `0x10259ba` | 15 consecutive tag I/O failures |
+
+Two more spots (`0x1016126`, `0x101db42`) compare `used > total` and drop an
+over-used roll into the no-tag heat mode; their `bhi` is NOPed.
+
+`build_patched.py` writes this as `B1_6.19_density_align7_nolock.bin` next to
+align7 (MD5 `6fd1612be6fb0cfb0ffb27808df3c44c`). The patch comes from
+[i-am-fatik/niimbot-b1-rs](https://github.com/i-am-fatik/niimbot-b1-rs). It
+produces the same bytes; this repo's build reproduces its MD5.
+
 ## References
 
 * [lotabout/niimbot](https://github.com/lotabout/niimbot) — the "variant B"

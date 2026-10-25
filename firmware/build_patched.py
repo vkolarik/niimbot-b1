@@ -16,6 +16,11 @@ It applies two patches on top of ``density_coeff``:
 2. **align7** — make heating-time multipliers conditional on the RFID tag, so
    printing is fast with a tagged (original) roll and full/dark without one.
 
+A third, optional image is written next to it:
+
+3. **nolock** — align7 that never refuses a tagged roll with error ``0x14``
+   (used-up, cloned or unwritable tag) and keeps full heat on an over-used roll.
+
 The only dependency is the Python standard library (``capstone`` is optional and
 only used for a pretty disassembly of the helpers when ``--verbose`` is passed).
 
@@ -37,10 +42,12 @@ SRC_COEFF = FIRMWARE_DIR / "B1_6.19_density_coeff.bin"
 SRC_STOCK = FIRMWARE_DIR / "B1_6.19_stock.bin"
 OUT_ALIGN3 = FIRMWARE_DIR / "B1_6.19_density_align3.bin"
 OUT_ALIGN7 = FIRMWARE_DIR / "B1_6.19_density_align7.bin"
+OUT_NOLOCK = FIRMWARE_DIR / "B1_6.19_density_align7_nolock.bin"
 
 EXPECTED_LEN = 124436
 MD5_ALIGN3 = "78dcde4bd7a4a21dfb965b40d7607cc0"
 MD5_ALIGN7 = "540ef521d7416cfe1eb561b6effcb0b4"
+MD5_NOLOCK = "6fd1612be6fb0cfb0ffb27808df3c44c"
 
 
 def enc_bl(addr: int, target: int) -> bytes:
@@ -171,6 +178,35 @@ def apply_align7(fw: bytearray, stock: bytes) -> None:
         fw[at : at + 4] = enc_bl(addr, ALIGN7_HELPER)
 
 
+# --- Patch 3: nolock (optional) ----------------------------------------------
+# Error 0x14 is bit 19 of the status word [0x20614 + 0x14]. variant B already
+# skips the no-tag path that sets it (0x10254C2), but four more paths still set
+# it with a tag present: used > total (0x1024E8A), 5 failed tag writes
+# (0x1024EC8), tag UUID mismatch (0x1025012) and 15 tag I/O failures
+# (0x10259BA). Each does ``movs rX, #1; lsls rX, #19; orrs`` — make it OR in 0.
+# Two more spots drop an over-used roll (used > total) to the no-tag heat mode;
+# NOP their ``bhi``. Ported from i-am-fatik/niimbot-b1-rs.
+
+NOLOCK_LOCKS = [
+    (0x1024E8A, b"\x01\x23", b"\x00\x23"),  # movs r3, #1 -> #0
+    (0x1024EC8, b"\x01\x22", b"\x00\x22"),  # movs r2, #1 -> #0
+    (0x1025012, b"\x01\x22", b"\x00\x22"),
+    (0x10259BA, b"\x01\x22", b"\x00\x22"),
+]
+NOLOCK_OVERUSE = [(0x1016126, b"\x01\xd8"), (0x101DB42, b"\x0c\xd8")]  # bhi -> nop
+
+
+def apply_nolock(fw: bytearray) -> None:
+    for addr, old, new in NOLOCK_LOCKS:
+        at = off(addr)
+        assert fw[at : at + 2] == old, (hex(addr), fw[at : at + 2].hex())
+        fw[at : at + 2] = new
+    for addr, old in NOLOCK_OVERUSE:
+        at = off(addr)
+        assert fw[at : at + 2] == old, (hex(addr), fw[at : at + 2].hex())
+        fw[at : at + 2] = b"\x00\xbf"
+
+
 def disasm_helpers(fw: bytes) -> None:
     try:
         from capstone import CS_ARCH_ARM, CS_MODE_THUMB, Cs
@@ -213,11 +249,20 @@ def main(argv=None) -> int:
     if md5(align7) != MD5_ALIGN7:
         sys.exit("align7 did not build as expected — input files may be wrong")
 
+    nolock = bytearray(align7)
+    apply_nolock(nolock)
+    nolock = bytes(nolock)
+    print(f"nolock  md5 {md5(nolock)}  {'OK' if md5(nolock) == MD5_NOLOCK else 'MISMATCH (expected ' + MD5_NOLOCK + ')'}")
+    if md5(nolock) != MD5_NOLOCK:
+        sys.exit("nolock did not build as expected — input files may be wrong")
+
     if args.keep_align3:
         OUT_ALIGN3.write_bytes(align3)
         print(f"wrote {OUT_ALIGN3.name}")
     OUT_ALIGN7.write_bytes(align7)
     print(f"wrote {OUT_ALIGN7.name}")
+    OUT_NOLOCK.write_bytes(nolock)
+    print(f"wrote {OUT_NOLOCK.name}")
 
     if args.verbose:
         disasm_helpers(align7)

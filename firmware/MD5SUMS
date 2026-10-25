@@ -7,3 +7,4 @@ B1_6.19_density_coeff.bin   1553badbc6b1b53cb36919786149e2de   # lotabout/niimbo
 # OUTPUTS — produced by `python firmware/build_patched.py`:
 B1_6.19_density_align3.bin  78dcde4bd7a4a21dfb965b40d7607cc0   # intermediate (gap seek without tag)
 B1_6.19_density_align7.bin  540ef521d7416cfe1eb561b6effcb0b4   # FINAL: fast with tag, full/dark without
+B1_6.19_density_align7_nolock.bin  6fd1612be6fb0cfb0ffb27808df3c44c   # optional: align7 + never refuses a tagged roll (0x14)
