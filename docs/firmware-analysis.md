@@ -7,8 +7,8 @@ who wants to understand, verify, or extend it.
   (`B1_6.19_stock.bin`, 124,436 bytes).
 * CPU: Cortex-M0 (Thumb), image base address `0x01010000`.
 * The community patch "[variant B](https://github.com/lotabout/niimbot)"
-  (branch `niimbot-hw6.01`) is used as a starting point; the two patches below
-  are applied on top of it.
+  (branch `niimbot-hw6.01`) is used as a starting point; the patches below
+  are applied on top of it in order (align3 → align7 → nolock → fast).
 
 All offsets are absolute addresses; subtract `0x01010000` to get a file offset.
 
@@ -180,7 +180,7 @@ The helper substitutes `400.0f` only when no tag is present, and keeps the
 original constant when a tag is present. The tag stays visible, so `rfid_ok`
 and RFID reading keep working.
 
-## Final result
+## Result after align7
 
 | Firmware | With chip | Without chip |
 |---|---|---|
@@ -214,6 +214,67 @@ over-used roll into the no-tag heat mode; their `bhi` is NOPed.
 align7 (MD5 `6fd1612be6fb0cfb0ffb27808df3c44c`). The patch comes from
 [i-am-fatik/niimbot-b1-rs](https://github.com/i-am-fatik/niimbot-b1-rs). It
 produces the same bytes; this repo's build reproduces its MD5.
+
+## Patch: fast (recommended) — fast and dark without a chip, any roll aligned
+
+align7 left two things on the table: without a chip printing was slow
+(~5 s per label), and the gap seek after closing the cover still relied on the
+label length of the *last tagged roll*. The `fast` image fixes both. It is
+built on top of nolock and written as `B1_6.19_hybrid1_fastnochip_k.bin`
+(MD5 `1ef71a305f4e2ef42a7e48ec911bbdfb`, 124,920 bytes).
+
+### Why no-chip printing was slow
+
+The `set density` handler (command `0x21`) checks tag-present at `0x101db34`
+and, without a tag, falls through to a store of `[0x204ca] = 3` — the
+attenuated heating mode. That mode drives the motor slowly (~4.1 ms per step
+instead of ~0.9 ms), which is the ~5 s per label. Retargeting the branch at
+`0x101db38` (`11 d0` → `15 d0`) skips the store, so a no-chip job runs in the
+same full-heat mode as a tagged one.
+
+### Why that alone stretched prints ~1.8×
+
+With full heat, align7's `400.0f` substitution (meant to make the *attenuated*
+mode dark enough) is now wrong: the burn time per line grows while the motor
+keeps its fast pace, so the image stretches — the same mechanism as variant B
+with a chip, measured at 1.8× on hardware (10 mm printed as 18 mm). The second
+byte turns the helper's `beq` at `0x1010168` into an unconditional `b`
+(`00 d0` → `00 e0`), so the original multipliers are used with and without a
+chip. The `-d` density setting then behaves as on stock firmware.
+
+### Gap seek by measured pitch
+
+Without a chip, feed mode 3 backs up from the detected gap by `L - B0`, where
+`L` is the label length remembered from the last tagged roll and `B0` is the
+sensor-to-head distance. On any other roll that lands the head off by up to
+~22 mm. The `fast` image appends a small module, compiled from C, after the end
+of the stock image (`0x102e614`, 484 bytes) and hooks two points of mode 3:
+
+* `0x1017a1a` — the label length used for the back-up (`ldrb`×2 → `bl`);
+* `0x1017b0a` — the backwards step in state 8 (`bl motor_step` → `bl`).
+
+While feeding forward the module measures the pitch `g + L` (gap + label) from
+the sensor and then backs up by `g + 2L - B0`. The resulting head position
+does not depend on `L` or `g` and matches stock firmware with a chip. With a
+tag present the module returns the stock values, so original rolls behave
+exactly like stock. The align3 and align7 helpers are re-encoded to use only
+caller-saved registers, as the compiled code expects.
+
+### Verified on hardware
+
+| Test | Result |
+|---|---|
+| no chip, 50×30 mm, `-d 5` | 10 mm printed as 10 mm, dark, ~2.3 s per command |
+| no chip, `-d 1` vs `-d 5` | `-d 5` visibly darker |
+| original roll with chip | starts at the top edge, no blank label, ~2.1 s |
+| no chip, 50×100 mm | whole label, 50 mm printed as 50 mm, ~4 s |
+
+## Final result
+
+| Firmware | With chip | Without chip |
+|---|---|---|
+| align7 | ✅ fast (~2 s), full | ✅ full, slow (~5 s) |
+| **fast** | ✅ **fast (~2 s), full** | ✅ **fast (~2 s), full**, first label aligned on any roll |
 
 ## References
 

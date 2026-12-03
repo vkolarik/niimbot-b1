@@ -2,8 +2,9 @@
 
 A **Python client** (USB serial + Bluetooth LE) and a reproducible
 **custom-firmware patch** for the **Niimbot B1** thermal label printer. It lets
-you print **third-party labels without the RFID chip** — full darkness, correct
-first-label alignment, and original speed when you do use a tagged roll.
+you print **third-party labels without the RFID chip** — full darkness, full
+speed (~2 s per label), correct first-label alignment on any roll, and original
+behaviour when you do use a tagged roll.
 Reverse-engineered, built from source, and tested on real hardware.
 
 > **At a glance**
@@ -16,7 +17,7 @@ Reverse-engineered, built from source, and tested on real hardware.
 > * **No chip required** · **right to repair** · **MIT licensed**
 
 * No vendor app, no cloud, no external library for the protocol itself.
-* The firmware patch is **built from source** (two small patch scripts), never
+* The firmware patch is **built from source** (one small build script), never
   distributed as a binary. See [`firmware/README.md`](firmware/README.md).
 
 > **⚠️ Flashing firmware can brick your printer and voids the warranty.**
@@ -31,8 +32,9 @@ targets). The final patched firmware has been flashed onto that device and
 verified in practice:
 
 * original (tagged) rolls print **fast and full**, exactly like stock firmware;
-* third-party rolls **without the chip** print at **full darkness** and land on
-  a **single label right away** after closing the cover — no wasted label.
+* third-party rolls **without the chip** print at **full darkness and full
+  speed** (~2 s per label, not stretched) and land on a **single label right
+  away** after closing the cover — no wasted label.
 
 During development the printer was flashed back to the **unmodified stock
 firmware** many times (and again at the end), and the rollback has worked every
@@ -78,9 +80,10 @@ See [`docs/bluetooth.md`](docs/bluetooth.md) for macOS permission notes.
 
 ## Quick start — print without the RFID chip (firmware patch)
 
-The firmware patch removes the chip check, restores full darkness without a
-chip, seeks the label gap after the cover closes, and keeps fast original
-printing when a tagged roll is present.
+The firmware patch removes the chip check, prints without a chip as fast and
+dark as with one, seeks the label gap after the cover closes (measuring the
+label pitch, so any roll works), and keeps original behaviour when a tagged
+roll is present.
 
 1. Get the two input firmware files and **build** the patched image:
    [`firmware/README.md`](firmware/README.md).

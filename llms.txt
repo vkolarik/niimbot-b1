@@ -8,8 +8,9 @@
 - **Python client** — print images, read printer/RFID status, calibrate, over
   USB or Bluetooth LE (`niimbot_b1/`, `examples/`).
 - **Custom-firmware patch** — a reproducible build that bypasses the RFID chip
-  check, restores full heating without a chip, auto-aligns the first label
-  after the cover closes, and keeps fast printing with original tagged rolls
+  check, prints without a chip at full darkness and full speed, auto-aligns
+  the first label after the cover closes (measured label pitch), and keeps
+  original behaviour with tagged rolls
   (`firmware/build_patched.py`, `firmware/README.md`).
 - **Reverse engineering** — a full write-up and Capstone tooling
   (`docs/firmware-analysis.md`, `tools/re/`).

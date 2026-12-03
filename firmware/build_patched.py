@@ -1,4 +1,4 @@
-"""Build the patched Niimbot B1 firmware (``B1_6.19_density_align7.bin``).
+"""Build the patched Niimbot B1 firmware (``B1_6.19_hybrid1_fastnochip_k.bin``).
 
 This is the reproducible build for the firmware described in
 ``docs/firmware-analysis.md``. It starts from two inputs you must obtain
@@ -20,6 +20,12 @@ A third, optional image is written next to it:
 
 3. **nolock** — align7 that never refuses a tagged roll with error ``0x14``
    (used-up, cloned or unwritable tag) and keeps full heat on an over-used roll.
+
+The recommended image is built on top of nolock:
+
+4. **fast** — fast, full-darkness printing without a chip (~2 s per label, same
+   as a tagged roll) and gap seeking by the measured label pitch, so the first
+   label lands right on any roll. Written as ``B1_6.19_hybrid1_fastnochip_k.bin``.
 
 The only dependency is the Python standard library (``capstone`` is optional and
 only used for a pretty disassembly of the helpers when ``--verbose`` is passed).
@@ -43,11 +49,13 @@ SRC_STOCK = FIRMWARE_DIR / "B1_6.19_stock.bin"
 OUT_ALIGN3 = FIRMWARE_DIR / "B1_6.19_density_align3.bin"
 OUT_ALIGN7 = FIRMWARE_DIR / "B1_6.19_density_align7.bin"
 OUT_NOLOCK = FIRMWARE_DIR / "B1_6.19_density_align7_nolock.bin"
+OUT_FAST = FIRMWARE_DIR / "B1_6.19_hybrid1_fastnochip_k.bin"
 
 EXPECTED_LEN = 124436
 MD5_ALIGN3 = "78dcde4bd7a4a21dfb965b40d7607cc0"
 MD5_ALIGN7 = "540ef521d7416cfe1eb561b6effcb0b4"
 MD5_NOLOCK = "6fd1612be6fb0cfb0ffb27808df3c44c"
+MD5_FAST = "1ef71a305f4e2ef42a7e48ec911bbdfb"
 
 
 def enc_bl(addr: int, target: int) -> bytes:
@@ -207,6 +215,71 @@ def apply_nolock(fw: bytearray) -> None:
         fw[at : at + 2] = b"\x00\xbf"
 
 
+# --- Patch 4: fast (recommended) ---------------------------------------------
+# Built on top of nolock. Three changes:
+#
+# a) Gap seek by *measured* label pitch. Without a chip the firmware backs up by
+#    the label length of the last tagged roll, which is wrong for any other
+#    roll. A small module compiled from C (appended after the stock image) hooks
+#    two points of the gap-seek routine (feed mode 3): it measures the pitch
+#    ``g + L`` (gap + label) while feeding forward and then backs up by
+#    ``g + 2L - B0``, which leaves the head exactly where stock firmware puts it
+#    with a chip. With a chip the routine behaves exactly like stock. The align3
+#    and align7 helpers are re-encoded to use only caller-saved registers.
+# b) Full heat without a chip. ``set density`` (command 0x21) forces the
+#    attenuated heating mode ``[0x204ca] = 3`` when no tag is present, which is
+#    why no-chip printing was faint and slow (~5 s/label). Retarget its branch
+#    past that store: no-chip rolls now print like tagged ones (~2 s/label).
+# c) Original multipliers everywhere. With full heat the align7 substitution of
+#    400.0f would stretch no-chip prints ~1.8x (same mechanism as variant B with
+#    a chip), so the helper's ``beq`` becomes an unconditional ``b``.
+
+FAST_MODULE_ADDR = 0x102E614  # first byte after the stock image
+FAST_MODULE_MD5 = "8356b43e9f0cd6b6777a7b000b500e8b"
+FAST_MODULE = bytes.fromhex(
+    "10b5f9f74ffd10bd70b50a4d04002e68002e01d0286870bdf9f744fdb042fad0"
+    "03000419a34201d12860f4e71e700133f8e7c046cce50200024b187a01384342"
+    "5841704758e4020010b5e9f7e6fa10bd10b5e9f7effa10bd10b5e8f77afd10bd"
+    "014bd879c0b27047b8e40200014b987bc0b27047b8e40200014bd878c0b27047"
+    "c8000200014bd8707047c046c8000200014b9878c0b27047c8000200014b9869"
+    "7047c046c8000200014b98617047c046c8000200014bd8697047c046c8000200"
+    "014bd8617047c046c8000200014b186a7047c046c8000200014b18627047c046"
+    "c8000200014bd8807047c046c800020070b5fff7c1ff012304000020a3424041"
+    "fff7aaff012c14d9fff7e0ff06008020c0053043fff7e0fffff7baff0500022c"
+    "08d1002805d10320fff7acff2800fff7c7ff70bd0128fcd1fff7bcff0d4c0500"
+    "3440a3088342f4d8fff7a8ff45190020ac4200d2281bfff7bfff0020fff7a4ff"
+    "0020fff7adff0020fff78cff0248fff7b9ffdee7ffffffbfffff000010b5fff7"
+    "5bff041e07d0fff76bff0400fff76eff0100200010bd0220fff774ff0121f8e7"
+    "10b5024b5b68984710bdc046ece7020110b5024b9b68984710bdc046ece70201"
+    "6d6561737572652d70697463682028616c69676e31352900d4e7020191e70201"
+    "05e70201"
+)
+# (address, old, new) byte edits on top of nolock.
+FAST_EDITS = [
+    # align3 helper: push {r4,lr}; movs r2,#1; ldr r3,=flag; strb r2,[r3]; pop {r4,pc}; nop
+    (0x1010140, b"\x00\xb5", b"\x10\xb5"),
+    (0x1010146, b"\x01\x20\x01\x49\x08\x70\x00\xbd\x00\x00", b"\x01\x22\x01\x4b\x1a\x70\x10\xbd\xc0\x46"),
+    # align7 helper: push {r4,lr}; ldr r3,=tag; ldrb r3,[r3,#8]; cmp r3,#1; b (c); ...; pop {r4,pc}; nop
+    (0x1010160, b"\x04\xb5\x04\x4a\x12\x7a\x01\x2a\x00\xd0", b"\x10\xb5\x04\x4b\x1b\x7a\x01\x2b\x00\xe0"),
+    (0x1010170, b"\x04\xbd\x00\x00", b"\x10\xbd\xc0\x46"),
+    # feed mode 3: label length for the back-up -> module (a)
+    (0x1017A1A, b"\xe8\x79\xa9\x7b", enc_bl(0x1017A1A, 0x102E7B4)),
+    # feed mode 3, state 8: step backwards -> module (a)
+    (0x1017B0A, enc_bl(0x1017B0A, 0x1017166), enc_bl(0x1017B0A, 0x102E7C4)),
+    # set density: no tag -> skip ``[0x204ca] = 3`` (b)
+    (0x101DB38, b"\x11\xd0", b"\x15\xd0"),
+]
+
+
+def apply_fast(fw: bytearray) -> None:
+    for addr, old, new in FAST_EDITS:
+        at = off(addr)
+        assert fw[at : at + len(old)] == old, (hex(addr), fw[at : at + len(old)].hex())
+        fw[at : at + len(new)] = new
+    assert len(fw) == off(FAST_MODULE_ADDR) and md5(FAST_MODULE) == FAST_MODULE_MD5
+    fw += FAST_MODULE
+
+
 def disasm_helpers(fw: bytes) -> None:
     try:
         from capstone import CS_ARCH_ARM, CS_MODE_THUMB, Cs
@@ -256,6 +329,13 @@ def main(argv=None) -> int:
     if md5(nolock) != MD5_NOLOCK:
         sys.exit("nolock did not build as expected — input files may be wrong")
 
+    fast = bytearray(nolock)
+    apply_fast(fast)
+    fast = bytes(fast)
+    print(f"fast    md5 {md5(fast)}  {'OK' if md5(fast) == MD5_FAST else 'MISMATCH (expected ' + MD5_FAST + ')'}")
+    if md5(fast) != MD5_FAST:
+        sys.exit("fast did not build as expected — input files may be wrong")
+
     if args.keep_align3:
         OUT_ALIGN3.write_bytes(align3)
         print(f"wrote {OUT_ALIGN3.name}")
@@ -263,6 +343,8 @@ def main(argv=None) -> int:
     print(f"wrote {OUT_ALIGN7.name}")
     OUT_NOLOCK.write_bytes(nolock)
     print(f"wrote {OUT_NOLOCK.name}")
+    OUT_FAST.write_bytes(fast)
+    print(f"wrote {OUT_FAST.name}")
 
     if args.verbose:
         disasm_helpers(align7)

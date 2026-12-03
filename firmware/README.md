@@ -1,15 +1,16 @@
 # Firmware patch — build & flash
 
 This directory lets you reproduce the patched **Niimbot B1** firmware
-(`B1_6.19_density_align7.bin`) that:
+(`B1_6.19_hybrid1_fastnochip_k.bin`) that:
 
-1. **Prints without an RFID chip** on third-party labels, at full darkness
-   (the stock firmware refuses the job with error `0x14` and otherwise barely
-   heats the head when no chip is present).
-2. **Seeks the label gap after the cover is closed even without a chip**, so
-   the first print lands on a single label (no wasted label, no manual
-   alignment).
-3. **Keeps original fast printing when a tagged (original) roll is used.**
+1. **Prints without an RFID chip** on third-party labels, at full darkness and
+   full speed (~2 s per label). The stock firmware refuses the job with error
+   `0x14` and otherwise prints faint and slow when no chip is present.
+2. **Seeks the label gap after the cover is closed even without a chip** and
+   measures the label pitch, so the first print lands on a single label on any
+   roll (no wasted label, no manual alignment).
+3. **Keeps original behaviour when a tagged (original) roll is used**, and
+   never refuses a used-up, cloned or unwritable chip with `0x14`.
 
 Only firmware **6.19 / hardware 6.01** is supported. This is the same version
 family used by the community patch it builds on.
@@ -27,21 +28,25 @@ small build script and the two upstream firmware files are *not* included:
 |---|---|
 | `B1_6.19_stock.bin` (input) | Niimbot's public firmware server: [fw.niim.blue/stable/B1/B1_6.19.bin](https://fw.niim.blue/stable/B1/B1_6.19.bin) |
 | `B1_6.19_density_coeff.bin` (input) | Community patch "[variant B](https://github.com/lotabout/niimbot)" (branch `niimbot-hw6.01`) |
-| `B1_6.19_density_align7.bin` (output) | Produced by `python firmware/build_patched.py` |
-| `B1_6.19_density_align7_nolock.bin` (output, optional) | Produced by the same command |
+| `B1_6.19_hybrid1_fastnochip_k.bin` (output, **recommended**) | Produced by `python firmware/build_patched.py` |
+| `B1_6.19_density_align7.bin`, `B1_6.19_density_align7_nolock.bin` (outputs, older) | Produced by the same command |
 
-The build script applies two patches on top of `density_coeff` (see
+The build script applies four patches on top of `density_coeff`, each on top
+of the previous one (see
 [`../docs/firmware-analysis.md`](../docs/firmware-analysis.md) for the full
 reverse-engineering write-up):
 
 * **align3** — no-chip gap seeking after cover close.
-* **align7** — heating-time multipliers conditional on the tag (fast with a
-  tag, full/dark without one).
+* **align7** — heating-time multipliers conditional on the tag.
+* **nolock** — never refuse a tagged roll with error `0x14` (used-up, cloned
+  or unwritable tag).
+* **fast** — full-speed, full-darkness printing without a chip and gap
+  seeking by the measured label pitch. Adds a small module compiled from C
+  after the end of the stock image (484 bytes, embedded in the build script
+  and checked by MD5).
 
-It also writes an optional third image, `B1_6.19_density_align7_nolock.bin`:
-align7 that **never refuses a tagged roll** with error `0x14`, whether the tag
-is used up, cloned or unwritable. Flash it instead of align7 if you want to
-keep printing on such rolls.
+The older align7 images are still written for comparison: they print without
+a chip at full darkness, but slowly (~5 s per label).
 
 ## Prerequisites
 
@@ -74,7 +79,7 @@ md5sum firmware/B1_6.19_density_coeff.bin
 ## Step 2 — build the patched firmware
 
 ```sh
-python firmware/build_patched.py            # writes align7 + align7_nolock
+python firmware/build_patched.py            # writes fast (+ the older align7, align7_nolock)
 python firmware/build_patched.py --keep-align3 --verbose   # also write the intermediate + disassembly
 ```
 
@@ -84,8 +89,10 @@ The script verifies the output MD5 for you:
 align3  md5 78dcde4bd7a4a21dfb965b40d7607cc0  OK
 align7  md5 540ef521d7416cfe1eb561b6effcb0b4  OK
 nolock  md5 6fd1612be6fb0cfb0ffb27808df3c44c  OK
+fast    md5 1ef71a305f4e2ef42a7e48ec911bbdfb  OK
 wrote B1_6.19_density_align7.bin
 wrote B1_6.19_density_align7_nolock.bin
+wrote B1_6.19_hybrid1_fastnochip_k.bin
 ```
 
 If it reports `MISMATCH`, your input files are not the expected firmware — do
@@ -98,7 +105,7 @@ the button):
 
 ```sh
 npx @mmote/niimblue-node flash -t serial \
-  -a /dev/cu.usbmodemB1_<serial> -n 6.19 -f firmware/B1_6.19_density_align7.bin
+  -a /dev/cu.usbmodemB1_<serial> -n 6.19 -f firmware/B1_6.19_hybrid1_fastnochip_k.bin
 ```
 
 Replace `/dev/cu.usbmodemB1_<serial>` with your printer's port (on macOS it
@@ -121,7 +128,7 @@ Safari.
 1. Open [niim.blue](https://niim.blue), pick **Serial** (USB) or
    **Bluetooth** and connect to the printer.
 2. Open the printer info dropdown → **Firmware update**.
-3. **Browse...** → select `B1_6.19_density_align7.bin`. The version field is
+3. **Browse...** → select `B1_6.19_hybrid1_fastnochip_k.bin`. The version field is
    filled from the file name; make sure it reads `6.19`.
 4. Click **Burn** and confirm. Wait until the upload counter finishes; the
    printer then shuts down. Turn it back on with the button.
@@ -133,7 +140,7 @@ Rollback works the same way with `B1_6.19_stock.bin`.
 > cache:
 > ```sh
 > node ~/.npm/_npx/*/node_modules/@mmote/niimblue-node/cli.mjs flash \
->   -t serial -a /dev/cu.usbmodemB1_<serial> -n 6.19 -f firmware/B1_6.19_density_align7.bin
+>   -t serial -a /dev/cu.usbmodemB1_<serial> -n 6.19 -f firmware/B1_6.19_hybrid1_fastnochip_k.bin
 > ```
 
 ## Step 4 — verify
@@ -149,9 +156,9 @@ python -m niimbot_b1 receipt.png -d 5 -t 3  # continuous thermal paper (type 3)
 
 What you should see:
 
-* **No chip** (`rfid_ok: False`): the print is dark and lands on a single
-  label immediately after closing the cover — no blank "alignment" print
-  needed. Printing is slower (~5 s per label) than with a chip.
+* **No chip** (`rfid_ok: False`): the print is dark, ~2 s per label, not
+  stretched (a 10 mm feature prints as 10 mm), and lands on a single label
+  immediately after closing the cover — no blank "alignment" print needed.
 * **With a chip** (`rfid_ok: True`): fast printing (~2 s per label), full
   darkness, original behavior.
 

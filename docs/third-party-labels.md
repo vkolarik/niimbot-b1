@@ -31,16 +31,14 @@ With no tag read, the stock firmware:
 The patch built by `firmware/build_patched.py` changes this:
 
 * **No `0x14` refusal** — the job runs without a chip.
-* **Full darkness without a chip** — the heating-time cap that was silently
-  applied without a chip is removed (this is the "variant B" part, inherited
-  from the [lotabout/niimbot](https://github.com/lotabout/niimbot) community
-  patch).
+* **Full darkness and full speed without a chip** — stock firmware switches
+  to a slow, attenuated heating mode when no chip is present. The patch keeps
+  the normal mode, so a no-chip label prints in ~2 s, as dark as with a chip.
 * **Gap seek without a chip** — after the cover is closed the printer seeks
-  the label gap by itself, so the first print lands on a single label. No
-  blank "alignment" print is needed.
-* **Original speed with a chip** — when a tagged (original) roll is present,
-  printing keeps the fast, original timing (~2 s per label). Without a chip it
-  is intentionally slower (~5 s per label) because the head runs at full power.
+  the label gap by itself and measures the label pitch, so the first print
+  lands on a single label on any roll. No blank "alignment" print is needed.
+* **Original behaviour with a chip** — a tagged (original) roll prints exactly
+  like on stock firmware (~2 s per label).
 
 The technical details are in
 [`firmware-analysis.md`](firmware-analysis.md).
