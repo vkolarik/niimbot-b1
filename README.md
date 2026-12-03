@@ -17,8 +17,8 @@ Reverse-engineered, built from source, and tested on real hardware.
 > * **No chip required** · **right to repair** · **MIT licensed**
 
 * No vendor app, no cloud, no external library for the protocol itself.
-* The firmware patch is **built from source** (one small build script), never
-  distributed as a binary. See [`firmware/README.md`](firmware/README.md).
+* The firmware patch is **built from source** (one small build script plus a
+  small C module, with its source), never distributed as a firmware image. See [`firmware/README.md`](firmware/README.md).
 
 > **⚠️ Flashing firmware can brick your printer and voids the warranty.**
 > Everything here is at your own risk. You can use the Python client with
@@ -103,6 +103,7 @@ roll is present.
 | `niimbot_b1/` | Python client (USB + BLE): status, RFID, printing |
 | `examples/` | Small runnable examples using the API |
 | `firmware/build_patched.py` | Reproducibly builds the patched firmware from two inputs |
+| `firmware/module/` | C source of the gap-seek module in the firmware, and its build |
 | `docs/protocol.md` | The serial/BLE protocol and command reference |
 | `docs/bluetooth.md` | Bluetooth LE usage |
 | `docs/third-party-labels.md` | What the RFID chip does, and your options without it |

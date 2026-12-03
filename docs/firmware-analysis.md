@@ -215,6 +215,12 @@ align7 (MD5 `6fd1612be6fb0cfb0ffb27808df3c44c`). The patch comes from
 [i-am-fatik/niimbot-b1-rs](https://github.com/i-am-fatik/niimbot-b1-rs). It
 produces the same bytes; this repo's build reproduces its MD5.
 
+A side effect worth knowing: the `used` label counter on an original roll's
+tag may stop increasing. The firmware still tries to write it after every job
+(and a failed write would normally end in `0x14`), but nolock silences that
+error, so a roll whose tag no longer accepts writes keeps printing and keeps
+reporting the same `used` value. Printing is not affected.
+
 ## Patch: fast (recommended) — fast and dark without a chip, any roll aligned
 
 align7 left two things on the table: without a chip printing was slow
@@ -259,6 +265,19 @@ does not depend on `L` or `g` and matches stock firmware with a chip. With a
 tag present the module returns the stock values, so original rolls behave
 exactly like stock. The align3 and align7 helpers are re-encoded to use only
 caller-saved registers, as the compiled code expects.
+
+The module source is in [`firmware/module/`](../firmware/module/);
+`build_module.py` there rebuilds it with `arm-none-eabi-gcc` and checks it is
+identical to the bytes embedded in `build_patched.py`.
+
+Dead ends on the way, all tested on hardware:
+
+| Approach | Result |
+|---|---|
+| no chip → feed mode 2 (the post-print gap seek) instead of mode 3 | always aligned, but wastes one label after every cover close |
+| back up with the sensor until the previous gap | random offset: the sensor catches the gap late when reversing (the paper flexes); stock never uses the sensor when reversing |
+| measure `L` forward, back up by `g + L + c·B0` for various `c` | off by 2–5 mm, the error depends on where the label sits under the head |
+| **measure the pitch, back up by `g + 2L − B0`** | **head lands where stock puts it with a chip, independent of `L` and `g`** |
 
 ### Verified on hardware
 

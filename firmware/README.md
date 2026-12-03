@@ -43,7 +43,9 @@ reverse-engineering write-up):
 * **fast** — full-speed, full-darkness printing without a chip and gap
   seeking by the measured label pitch. Adds a small module compiled from C
   after the end of the stock image (484 bytes, embedded in the build script
-  and checked by MD5).
+  and checked by MD5). Its source is in [`module/`](module/), and
+  `python firmware/module/build_module.py` rebuilds it with
+  `arm-none-eabi-gcc` and checks it matches the embedded bytes.
 
 The older align7 images are still written for comparison: they print without
 a chip at full darkness, but slowly (~5 s per label).
@@ -178,3 +180,9 @@ npx @mmote/niimblue-node flash -t serial \
   (exit code 134).
 * **`0x14` / WriteRfidFail on stock firmware** — expected; the stock firmware
   refuses to print without a chip. Flash the patched firmware to remove this.
+* **Flashing stops with a timeout on Node.js 26** — `@mmote/niimblue-node`
+  times out during the upload on Node 26; Node 22 works.
+* **A timeout right after closing the cover** — for a second or two after the
+  cover is closed the printer is busy aligning and reading the chip, and a
+  status request can go unanswered. Wait for the feed to stop before printing;
+  if the client reports a timeout, the label usually prints anyway.
