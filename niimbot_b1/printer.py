@@ -15,6 +15,8 @@ from PIL import Image, ImageOps
 from .protocol import LABEL_TYPES, PRINTHEAD_PX, packet
 from .transports import SerialTransport
 
+SETTLE_S = 3.0  # pause between jobs, the printer is still busy after print end
+
 log = logging.getLogger(__name__)
 
 
@@ -165,23 +167,32 @@ class B1Printer:
         """
         if img.width > PRINTHEAD_PX:
             raise ValueError(f"image width {img.width} > {PRINTHEAD_PX}px")
+        # one job per copy: a job sent right after the previous one never starts (progress stays 0)
+        for i in range(copies):
+            if i:
+                time.sleep(SETTLE_S)
+            self._print_page(img, density, label_type)
 
+    def _print_page(self, img: Image.Image, density: int, label_type: int):
         self._request(0x21, bytes((density,)), resp=0x31)
         self._request(0x23, bytes((label_type,)), resp=0x33)
         # printStart7b: total pages, 4x zero, page color (0 = single color)
-        self._request(0x01, struct.pack(">H5B", copies, 0, 0, 0, 0, 0))
+        self._request(0x01, struct.pack(">H5B", 1, 0, 0, 0, 0, 0))
         self._request(0x03)  # page start
         # setPageSize6b: rows, cols, copies
-        self._request(0x13, struct.pack(">HHH", img.height, img.width, copies))
+        self._request(0x13, struct.pack(">HHH", img.height, img.width, 1))
         for cmd, data in self._row_packets(img):
             self._send(cmd, data)
         self._request(0xE3, timeout=10)  # page end
 
         deadline = time.monotonic() + 30
+        started = False  # the status keeps 100 % from the previous job until this one starts
         while time.monotonic() < deadline:
             status = self.print_status()
             log.debug("status %s", status)
-            if status["page"] >= copies:
+            started = started or status["print_progress"] < 100
+            # the page counter sometimes stays 0 although the label is printed and fed
+            if status["page"] >= 1 or started and status["print_progress"] >= 100 and status["feed_progress"] >= 100:
                 break
             time.sleep(0.3)
         else:
