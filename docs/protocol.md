@@ -33,15 +33,21 @@ The working sequence (from niimbluelib's `B1PrintTask`) is:
 | `0x01` | 7 B | print start: total pages (u16 BE), 4× zero, page color (0 = single) |
 | `0x03` | — | page start |
 | `0x13` | 6 B | page size: rows (u16), cols (u16), copies (u16) |
-| `0x84` | row index (u16), `0x01` | empty row |
-| `0x85` | row index (u16), 3× black-pixel counts, row bytes | non-empty row |
+| `0x84` | row index (u16), repeat (1 B) | `repeat` empty rows |
+| `0x85` | row index (u16), 3× black-pixel counts, repeat (1 B), row bytes | non-empty row, printed `repeat` times |
 | `0xE3` | — | page end |
 | `0xA3` → `0xB3` | — | poll print status until done |
 | `0xF3` | — | print end |
 
 The `0x85` row payload carries the row number, the number of black pixels in
 each of the three 16-byte slices of the 48-byte row (packed as three bytes),
-then the row bitmap (48 bytes, MSB-first, `1` = black dot).
+then a repeat count and the row bitmap (48 bytes, MSB-first, `1` = black
+dot). Identical consecutive rows can be sent once with a repeat count (up to
+255), which cuts the number of packets considerably, especially over
+Bluetooth.
+
+To print several copies, send one complete job per copy and wait ~3 s between
+jobs: a job sent right after the previous one is accepted but never starts.
 
 The older sequence used by some clients (for example `niimprint`) sends a
 different page-start sequence and finishes too early, so it prints **blank

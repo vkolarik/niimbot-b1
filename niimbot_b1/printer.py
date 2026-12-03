@@ -148,15 +148,22 @@ class B1Printer:
         width_bytes = (bw.width + 7) // 8
         raw = bw.tobytes()  # rows packed MSB-first, padded to whole bytes
         chunk = PRINTHEAD_PX // 8 // 3
-        for y in range(bw.height):
-            row = raw[y * width_bytes : (y + 1) * width_bytes]
+        rows = [raw[y * width_bytes : (y + 1) * width_bytes] for y in range(bw.height)]
+        y = 0
+        while y < len(rows):
+            row = rows[y]
+            # identical consecutive rows go as one packet with a repeat count (fewer packets over BLE)
+            repeat = 1
+            while y + repeat < len(rows) and repeat < 255 and rows[y + repeat] == row:
+                repeat += 1
             if not any(row):
-                yield 0x84, struct.pack(">HB", y, 1)  # empty row
-                continue
-            counts = [0, 0, 0]
-            for i, b in enumerate(row):
-                counts[min(i // chunk, 2)] += b.bit_count()
-            yield 0x85, struct.pack(">H3BB", y, *counts, 1) + row
+                yield 0x84, struct.pack(">HB", y, repeat)  # empty row
+            else:
+                counts = [0, 0, 0]
+                for i, b in enumerate(row):
+                    counts[min(i // chunk, 2)] += b.bit_count()
+                yield 0x85, struct.pack(">H3BB", y, *counts, repeat) + row
+            y += repeat
 
     def print_image(self, img: Image.Image, density: int = 5, copies: int = 1, label_type: int = 1):
         """Print a PIL image.
