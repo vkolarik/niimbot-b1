@@ -58,6 +58,15 @@ python -m niimbot_b1 label.png -d 5       # gap labels (type 1), density 5 (dark
 python -m niimbot_b1 receipt.png -d 5 -t 3  # continuous thermal paper (type 3)
 ```
 
+Calibrate gap, black-mark, or transparent labels (the printer feeds about 15 cm):
+
+```sh
+python -m niimbot_b1 --calibrate
+python -m niimbot_b1 --ble --calibrate
+```
+
+Calibration is supported for label types 1, 2, and 5. It is not available for continuous paper (type 3).
+
 Or use it as a library:
 
 ```python
